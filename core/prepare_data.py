@@ -137,10 +137,70 @@ COLONNES_INUTILES_AVIS = ["Créé à", "Date de l'avis", "Heure de l'avis", "Mod
 
 # cache_resource : les tableaux sont gardés UNE seule fois en mémoire et
 # partagés, sans copie à chaque affichage (cache_data recopiait ~500 Mo).
+# ── Fichiers de données : 2 fichiers OT + 2 fichiers AVIS (SF01 / SF02) ──
+# Les anciens fichiers uniques ot.xlsx / avis.xlsx restent lus tant que la
+# paire SF01 + SF02 n'est pas complète (compatibilité avec l'existant).
+FICHIERS_OT = ("ot_sf01.xlsx", "ot_sf02.xlsx")
+FICHIERS_AVIS = ("avis_sf01.xlsx", "avis_sf02.xlsx")
+FICHIER_OT_UNIQUE = "ot.xlsx"
+FICHIER_AVIS_UNIQUE = "avis.xlsx"
+
+
+def _lire_groupe(fichiers, fichier_unique):
+    """Contenu des fichiers SF01 + SF02 s'ils existent tous les deux,
+    sinon de l'ancien fichier unique. Retourne un tuple de bytes, ou None."""
+    if all(os.path.exists(f) for f in fichiers):
+        chemins = fichiers
+    elif os.path.exists(fichier_unique):
+        chemins = (fichier_unique,)
+    else:
+        return None
+    contenus = []
+    for chemin in chemins:
+        with open(chemin, "rb") as f:
+            contenus.append(f.read())
+    return tuple(contenus)
+
+
+def lire_fichiers_donnees():
+    """(ot_bytes, av_bytes) pour prepare_data : chacun est un tuple de
+    bytes (SF01, SF02) ou (fichier unique,), ou None si absent."""
+    return (_lire_groupe(FICHIERS_OT, FICHIER_OT_UNIQUE),
+            _lire_groupe(FICHIERS_AVIS, FICHIER_AVIS_UNIQUE))
+
+
+def sources_donnees():
+    """Noms des fichiers réellement utilisés (pour affichage)."""
+    def _src(fichiers, unique):
+        if all(os.path.exists(f) for f in fichiers):
+            return list(fichiers)
+        return [unique] if os.path.exists(unique) else []
+    return _src(FICHIERS_OT, FICHIER_OT_UNIQUE) + _src(FICHIERS_AVIS, FICHIER_AVIS_UNIQUE)
+
+
+def read_excel_multi(donnees) -> pd.DataFrame:
+    """Lit un fichier (bytes) ou plusieurs (tuple/list de bytes) et les
+    empile. Les lignes strictement identiques présentes dans deux
+    fichiers ne sont gardées qu'une fois."""
+    if isinstance(donnees, (bytes, bytearray)):
+        return read_excel_safe(bytes(donnees))
+    morceaux = [read_excel_safe(b) for b in donnees if b]
+    if not morceaux:
+        raise ValueError("Aucun fichier de données fourni.")
+    if len(morceaux) == 1:
+        return morceaux[0]
+    for m in morceaux:
+        m.columns = [str(c).strip() for c in m.columns]
+    df = pd.concat(morceaux, ignore_index=True, sort=False)
+    return df.drop_duplicates().reset_index(drop=True)
+
+
 @st.cache_resource(show_spinner=False, max_entries=1)
-def prepare_data(ot_bytes: bytes, av_bytes: bytes, date_str: str):
-    raw_ot = read_excel_safe(ot_bytes)
-    raw_av = read_excel_safe(av_bytes)
+def prepare_data(ot_bytes, av_bytes, date_str: str):
+    """ot_bytes / av_bytes : bytes d'un fichier, ou tuple de bytes
+    (ex. OT SF01 + OT SF02), empilés avant tout traitement."""
+    raw_ot = read_excel_multi(ot_bytes)
+    raw_av = read_excel_multi(av_bytes)
     raw_ot = excr(raw_ot)
     raw_av = excr(raw_av)
     raw_ot = raw_ot.drop(columns=[c for c in COLONNES_INUTILES_OT if c in raw_ot.columns])
