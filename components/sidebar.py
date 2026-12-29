@@ -49,8 +49,19 @@ def render_sidebar(fichier_date: str, apm: list, df_full, av_full, now_ts):
             if unf:
                 pwd = st.text_input("Mot de passe administrateur", type="password")
                 if pwd == "779900":
-                    ot_f = st.file_uploader("Fichier OT",   type=["xlsx"], key="uot")
-                    av_f = st.file_uploader("Fichier AVIS", type=["xlsx"], key="uav")
+                    # 4 fichiers : OT et AVIS, chacun en 2 parties (SF01 / SF02)
+                    up = {
+                        "ot_sf01.xlsx": st.file_uploader("Fichier OT SF01", type=["xlsx"], key="uot1"),
+                        "ot_sf02.xlsx": st.file_uploader("Fichier OT SF02", type=["xlsx"], key="uot2"),
+                        "avis_sf01.xlsx": st.file_uploader("Fichier AVIS SF01", type=["xlsx"], key="uav1"),
+                        "avis_sf02.xlsx": st.file_uploader("Fichier AVIS SF02", type=["xlsx"], key="uav2"),
+                    }
+                    charges = {nom: f for nom, f in up.items() if f is not None}
+                    # Recalcul immédiat quand une paire complète est chargée
+                    if up["ot_sf01.xlsx"] is not None and up["ot_sf02.xlsx"] is not None:
+                        ot_f = (up["ot_sf01.xlsx"].getvalue(), up["ot_sf02.xlsx"].getvalue())
+                    if up["avis_sf01.xlsx"] is not None and up["avis_sf02.xlsx"] is not None:
+                        av_f = (up["avis_sf01.xlsx"].getvalue(), up["avis_sf02.xlsx"].getvalue())
                     new_date = st.text_input("Entrez la date (JJ/MM/AAAA)", value=fichier_date)
 
                     from core.github_sync import is_configured as _gh_ok
@@ -58,22 +69,28 @@ def render_sidebar(fichier_date: str, apm: list, df_full, av_full, now_ts):
                         "☁️ Enregistrer aussi sur GitHub (écrase l'ancien fichier)",
                         value=_gh_ok(), disabled=not _gh_ok(),
                         help="Nécessite GITHUB_TOKEN et GITHUB_REPO dans les Secrets."
-                        if not _gh_ok() else "Committe ot.xlsx/avis.xlsx/date.txt sur GitHub.",
+                        if not _gh_ok() else "Committe les fichiers OT/AVIS SF01/SF02 et date.txt sur GitHub.",
                     )
 
                     if st.button("💾 Sauvegarder et Appliquer"):
                         try:
                             clean_date = new_date.strip().replace("-", "/")
                             datetime.strptime(clean_date, "%d/%m/%Y")
-                            if ot_f is not None:
-                                with open("ot.xlsx", "wb") as f:
-                                    f.write(ot_f.getbuffer())
-                            if av_f is not None:
-                                with open("avis.xlsx", "wb") as f:
-                                    f.write(av_f.getbuffer())
+                            for nom, fich in charges.items():
+                                with open(nom, "wb") as f:
+                                    f.write(fich.getbuffer())
                             with open("date.txt", "w", encoding="utf-8") as f:
                                 f.write(clean_date)
                             st.success("Fichiers et date mis à jour localement !")
+                            from core.prepare_data import FICHIERS_OT, FICHIERS_AVIS
+                            for _paire in (FICHIERS_OT, FICHIERS_AVIS):
+                                _manque = [x for x in _paire if not os.path.exists(x)]
+                                if len(_manque) == 1:
+                                    st.warning(
+                                        f"⚠️ {_manque[0]} manquant : tant que la paire "
+                                        f"{' + '.join(_paire)} n'est pas complète, "
+                                        "l'ancien fichier unique reste utilisé."
+                                    )
 
                             for k in list(st.session_state.keys()):
                                 if str(k).startswith("_saved_"):
@@ -82,10 +99,8 @@ def render_sidebar(fichier_date: str, apm: list, df_full, av_full, now_ts):
                             if push_gh:
                                 from core.github_sync import push_multiple_files
                                 files_to_push = {"date.txt": clean_date.encode("utf-8")}
-                                if ot_f is not None:
-                                    files_to_push["ot.xlsx"] = ot_f.getvalue()
-                                if av_f is not None:
-                                    files_to_push["avis.xlsx"] = av_f.getvalue()
+                                for nom, fich in charges.items():
+                                    files_to_push[nom] = fich.getvalue()
                                 with st.spinner("☁️ Envoi vers GitHub..."):
                                     results = push_multiple_files(
                                         files_to_push,
@@ -165,7 +180,7 @@ def render_sidebar(fichier_date: str, apm: list, df_full, av_full, now_ts):
     # Rechargement si nouveaux fichiers
     avis_complet_full = pd.DataFrame()
     if unf and ot_f is not None and av_f is not None:
-        _pr = prepare_data(ot_f.getvalue(), av_f.getvalue(), fichier_date)
+        _pr = prepare_data(ot_f, av_f, fichier_date)
         df_full, av_full, apm, now_ts = _pr[0], _pr[1], _pr[2], _pr[3]
         if len(_pr) > 4:
             avis_complet_full = _pr[4]
