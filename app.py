@@ -588,30 +588,12 @@ def main():
     # CHARGEMENT DES FICHIERS
     # ═══════════════════════════════════════════════════════════════════════
 
-    ot_bytes = None
-    av_bytes = None
+    # 2 fichiers OT (ot_sf01.xlsx + ot_sf02.xlsx) et 2 fichiers AVIS
+    # (avis_sf01.xlsx + avis_sf02.xlsx), empilés dans prepare_data.
+    # Repli sur ot.xlsx / avis.xlsx tant que la paire n'est pas complète.
+    from core.prepare_data import lire_fichiers_donnees
 
-
-    if (
-        os.path.exists("ot.xlsx")
-        and
-        os.path.exists("avis.xlsx")
-    ):
-
-        with open(
-            "ot.xlsx",
-            "rb"
-        ) as f:
-
-            ot_bytes = f.read()
-
-
-        with open(
-            "avis.xlsx",
-            "rb"
-        ) as f:
-
-            av_bytes = f.read()
+    ot_bytes, av_bytes = lire_fichiers_donnees()
 
 
     # ═══════════════════════════════════════════════════════════════════════
@@ -1057,33 +1039,63 @@ def main():
         # SCORE SF1 / SF2
         # ═══════════════════════════════════════════════════════════════════
 
-        sf1_p = int(
-            calc_score_cellules(
-                sf1_posts,
-                QK
-            )
-        )
+        # Règle « 1/0 sur la ligne Total » : chaque KPI est recalculé sur
+        # TOUS les OT/avis de la division regroupés (comme un seul poste),
+        # puis vaut 1 s'il respecte la cible (vert/jaune, gscore), sinon 0.
+        # Score = nombre de 1 / nombre de KPI calculés × 100.
+        # Pas de moyenne des postes.
+        _col_poste = "Poste travail princ."
 
-        sf1_q = int(
-            calc_score_cellules(
-                sf1_posts,
-                PK
-            )
-        )
+        def _regrouper(df_src, postes, label):
+            if df_src is None or df_src.empty or _col_poste not in df_src.columns:
+                return df_src
+            out = df_src[df_src[_col_poste].isin(postes)].copy()
+            out[_col_poste] = label
+            return out
 
-        sf2_p = int(
-            calc_score_cellules(
-                sf2_posts,
-                QK
+        def calc_ligne_total(postes, label):
+            if not postes:
+                return None
+            _ot = _regrouper(df_period, postes, label)
+            if _ot is None or _ot.empty:
+                return None
+            _res = calc_kpis(
+                _ot,
+                _regrouper(avdf_period, postes, label),
+                now_ts,
+                [label],
+                df_toutes_dates=_ot,
+                av_approve_i=_regrouper(avf_approve_full, postes, label),
             )
-        )
+            _ck = _res.get("ckdf")
+            if _ck is None or label not in _ck.index:
+                return None
+            return _ck.loc[label]
 
-        sf2_q = int(
-            calc_score_cellules(
-                sf2_posts,
-                PK
-            )
-        )
+        def score_ligne_total(ligne, liste_kpi):
+            if ligne is None:
+                return 0
+            _vals = [
+                gscore(k, float(ligne[k]), CIBLE[k])
+                for k in liste_kpi
+                if k in ligne.index and pd.notna(ligne[k])
+            ]
+            return round(sum(_vals) / len(_vals) * 100, 2) if _vals else 0
+
+        _tot_sf1 = calc_ligne_total(sf1_posts, "TOTAL SF1")
+        _tot_sf2 = calc_ligne_total(sf2_posts, "TOTAL SF2")
+
+        sf1_p = score_ligne_total(_tot_sf1, QK)
+        sf1_q = score_ligne_total(_tot_sf1, PK)
+        sf2_p = score_ligne_total(_tot_sf2, QK)
+        sf2_q = score_ligne_total(_tot_sf2, PK)
+
+        cartes_total = {
+            "Performance Maroc Chimie": sf1_p,
+            "Qualité Maroc Chimie": sf1_q,
+            "Performance Feed": sf2_p,
+            "Qualité Feed": sf2_q,
+        }
 
 
         # ═══════════════════════════════════════════════════════════════════
@@ -1520,6 +1532,7 @@ def main():
             bc_prep_c=bc_prep_cols,
             bc_plan_r=bc_plan_rows,
             bc_plan_c=bc_plan_cols,
+            cartes=cartes_total,
         )
 
 
@@ -2884,7 +2897,8 @@ def main():
             """
             <div class="es">
             Veuillez verifier que les fichiers
-            ot.xlsx et avis.xlsx sont presents.
+            ot_sf01/ot_sf02 et avis_sf01/avis_sf02
+            (ou ot.xlsx et avis.xlsx) sont presents.
             </div>
             """,
             unsafe_allow_html=True
