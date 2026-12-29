@@ -1039,56 +1039,15 @@ def main():
         # SCORE SF1 / SF2
         # ═══════════════════════════════════════════════════════════════════
 
-        # Règle « 1/0 sur la ligne Total » : chaque KPI est recalculé sur
-        # TOUS les OT/avis de la division regroupés (comme un seul poste),
-        # puis vaut 1 s'il respecte la cible (vert/jaune, gscore), sinon 0.
-        # Score = nombre de 1 / nombre de KPI calculés × 100.
-        # Pas de moyenne des postes.
-        _col_poste = "Poste travail princ."
-
-        def _regrouper(df_src, postes, label):
-            if df_src is None or df_src.empty or _col_poste not in df_src.columns:
-                return df_src
-            out = df_src[df_src[_col_poste].isin(postes)].copy()
-            out[_col_poste] = label
-            return out
-
-        def calc_ligne_total(postes, label):
-            if not postes:
-                return None
-            _ot = _regrouper(df_period, postes, label)
-            if _ot is None or _ot.empty:
-                return None
-            _res = calc_kpis(
-                _ot,
-                _regrouper(avdf_period, postes, label),
-                now_ts,
-                [label],
-                df_toutes_dates=_ot,
-                av_approve_i=_regrouper(avf_approve_full, postes, label),
-            )
-            _ck = _res.get("ckdf")
-            if _ck is None or label not in _ck.index:
-                return None
-            return _ck.loc[label]
-
-        def score_ligne_total(ligne, liste_kpi):
-            if ligne is None:
-                return 0
-            _vals = [
-                gscore(k, float(ligne[k]), CIBLE[k])
-                for k in liste_kpi
-                if k in ligne.index and pd.notna(ligne[k])
-            ]
-            return round(sum(_vals) / len(_vals) * 100, 2) if _vals else 0
-
-        _tot_sf1 = calc_ligne_total(sf1_posts, "TOTAL SF1")
-        _tot_sf2 = calc_ligne_total(sf2_posts, "TOTAL SF2")
-
-        sf1_p = score_ligne_total(_tot_sf1, QK)
-        sf1_q = score_ligne_total(_tot_sf1, PK)
-        sf2_p = score_ligne_total(_tot_sf2, QK)
-        sf2_q = score_ligne_total(_tot_sf2, PK)
+        # Méthode 1/0 par cellule (même calcul que les scores par poste et
+        # la ligne « Total general » des tableaux) : chaque case
+        # poste × KPI de la division vaut 1 si la cible est respectée
+        # (vert/jaune, gscore), sinon 0. Score = nombre de 1 / nombre de
+        # cases × 100.
+        sf1_p = calc_score_cellules(sf1_posts, QK)
+        sf1_q = calc_score_cellules(sf1_posts, PK)
+        sf2_p = calc_score_cellules(sf2_posts, QK)
+        sf2_q = calc_score_cellules(sf2_posts, PK)
 
         cartes_total = {
             "Performance Maroc Chimie": sf1_p,
