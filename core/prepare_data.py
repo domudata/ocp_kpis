@@ -146,11 +146,29 @@ FICHIER_OT_UNIQUE = "ot.xlsx"
 FICHIER_AVIS_UNIQUE = "avis.xlsx"
 
 
+def _trouver(nom_attendu):
+    """Chemin réel du fichier attendu (ex. ot_sf01.xlsx). Accepte aussi les
+    variantes de nom : espace ou tiret au lieu de « _ », sf1 au lieu de
+    sf01, majuscules (ex. « ot sf1.xlsx », « AVIS SF02.xlsx »)."""
+    if os.path.exists(nom_attendu):
+        return nom_attendu
+    import re
+    m = re.match(r"(ot|avis)_sf0?([12])\.xlsx$", nom_attendu)
+    if not m:
+        return None
+    motif = re.compile(r"^%s[ _-]*sf0?%s\.xlsx$" % (m.group(1), m.group(2)), re.IGNORECASE)
+    for f in sorted(os.listdir(".")):
+        if motif.match(f.strip()) and os.path.isfile(f):
+            return f
+    return None
+
+
 def _lire_groupe(fichiers, fichier_unique):
     """Contenu des fichiers SF01 + SF02 s'ils existent tous les deux,
     sinon de l'ancien fichier unique. Retourne un tuple de bytes, ou None."""
-    if all(os.path.exists(f) for f in fichiers):
-        chemins = fichiers
+    trouves = [_trouver(f) for f in fichiers]
+    if all(trouves):
+        chemins = trouves
     elif os.path.exists(fichier_unique):
         chemins = (fichier_unique,)
     else:
@@ -172,8 +190,9 @@ def lire_fichiers_donnees():
 def sources_donnees():
     """Noms des fichiers réellement utilisés (pour affichage)."""
     def _src(fichiers, unique):
-        if all(os.path.exists(f) for f in fichiers):
-            return list(fichiers)
+        trouves = [_trouver(f) for f in fichiers]
+        if all(trouves):
+            return trouves
         return [unique] if os.path.exists(unique) else []
     return _src(FICHIERS_OT, FICHIER_OT_UNIQUE) + _src(FICHIERS_AVIS, FICHIER_AVIS_UNIQUE)
 
