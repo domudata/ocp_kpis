@@ -82,9 +82,9 @@ def render_sidebar(fichier_date: str, apm: list, df_full, av_full, now_ts):
                             with open("date.txt", "w", encoding="utf-8") as f:
                                 f.write(clean_date)
                             st.success("Fichiers et date mis à jour localement !")
-                            from core.prepare_data import FICHIERS_OT, FICHIERS_AVIS
+                            from core.prepare_data import FICHIERS_OT, FICHIERS_AVIS, _trouver
                             for _paire in (FICHIERS_OT, FICHIERS_AVIS):
-                                _manque = [x for x in _paire if not os.path.exists(x)]
+                                _manque = [x for x in _paire if not _trouver(x)]
                                 if len(_manque) == 1:
                                     st.warning(
                                         f"⚠️ {_manque[0]} manquant : tant que la paire "
