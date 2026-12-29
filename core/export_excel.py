@@ -99,7 +99,8 @@ def _telecharger_historique():
 
 
 def _ecrire_feuille(wb, nom, prows, pcols, qrows, qcols, ano_p_r, ano_p_c, ano_q_r, ano_q_c,
-                     bc_prep_r=None, bc_prep_c=None, bc_plan_r=None, bc_plan_c=None):
+                     bc_prep_r=None, bc_prep_c=None, bc_plan_r=None, bc_plan_c=None,
+                     cartes=None):
     """Écrit (ou réécrit) la feuille d'une date dans le classeur."""
     hf = Font(bold=True, color="FFFFFF", size=10)
     hfl = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
@@ -140,6 +141,12 @@ def _ecrire_feuille(wb, nom, prows, pcols, qrows, qcols, ano_p_r, ano_p_c, ano_q
         n = section("BACKLOG CARACT PREP", bc_prep_c, bc_prep_r, n)
     if bc_plan_c and bc_plan_r:
         n = section("BACKLOG CARACT PLANIF", bc_plan_c, bc_plan_r, n)
+    # Scores des 4 cartes (méthode 1/0 sur la ligne Total de chaque
+    # division), pour comparer la date suivante avec la même méthode.
+    if cartes:
+        n = section("CARTES TOTAL", ["Carte", "Score"],
+                    [{"Carte": k, "Score": "%.2f" % v} for k, v in cartes.items()
+                     if v is not None], n)
 
     if "Sheet" in wb.sheetnames and len(wb.sheetnames) > 1:
         del wb["Sheet"]
@@ -150,7 +157,8 @@ def save_kpis_to_excel(prows, pcols, qrows, qcols,
                         ano_p_r, ano_p_c, ano_q_r, ano_q_c,
                         sheet_name: str,
                         bc_prep_r=None, bc_prep_c=None,
-                        bc_plan_r=None, bc_plan_c=None) -> None:
+                        bc_plan_r=None, bc_plan_c=None,
+                        cartes=None) -> None:
     """
     Enregistre les KPI de la date courante dans l'historique :
       - Sauvegarde en local dans kpis.xlsx (racine) ET kpis/indicateurs_kpis.xlsx
@@ -177,7 +185,8 @@ def save_kpis_to_excel(prows, pcols, qrows, qcols,
     wb = _ecrire_feuille(wb, nom, prows, pcols, qrows, qcols,
                           ano_p_r, ano_p_c, ano_q_r, ano_q_c,
                           bc_prep_r=bc_prep_r, bc_prep_c=bc_prep_c,
-                          bc_plan_r=bc_plan_r, bc_plan_c=bc_plan_c)
+                          bc_plan_r=bc_plan_r, bc_plan_c=bc_plan_c,
+                          cartes=cartes)
     dates_apres = [s for s in wb.sheetnames if s != "Sheet"]
     diag.append(f"{'Mise à jour' if deja_presente else 'Ajout'} de la date → "
                 f"{len(dates_apres)} date(s) au total : {dates_apres}")
@@ -271,6 +280,7 @@ def charger_historique_depuis_github():
         return pd.DataFrame(), msg
 
     records = []
+    cartes = {}
     for sheet_name in wb.sheetnames:
         if sheet_name == "Sheet":
             continue
@@ -296,8 +306,19 @@ def charger_historique_depuis_github():
                     section = "backlog_carac_prep"; headers = None; continue
                 elif "BACKLOG CARACT PLANIF" in up:
                     section = "backlog_carac_planif"; headers = None; continue
+                elif "CARTES TOTAL" in up:
+                    section = "cartes"; headers = None; continue
                 if section and headers is None and cell0:
                     headers = [str(c).strip() if c is not None else "" for c in row]; continue
+                if section == "cartes":
+                    # Scores des 4 cartes (méthode 1/0 ligne Total) : gardés
+                    # à part, jamais mêlés aux lignes par poste.
+                    if headers and cell0 and len(row) > 1:
+                        try:
+                            cartes.setdefault(sheet_name.replace("-", "/"), {})[cell0] = float(row[1])
+                        except (TypeError, ValueError):
+                            pass
+                    continue
                 if section and headers and cell0 and cell0 not in ("Cible", "Total general", "Total", ""):
                     entry = {"Date": sheet_name.replace("-", "/")}
                     for j, h in enumerate(headers):
@@ -325,6 +346,8 @@ def charger_historique_depuis_github():
     if "Date_parsed" in df.columns:
         df = df.sort_values("Date_parsed").reset_index(drop=True)
 
+    # {date: {carte: score}} — lu par components/cards.py
+    df.attrs["cartes"] = cartes
     nb_dates = len([s for s in wb.sheetnames if s != "Sheet"])
     return df, f"{nb_dates} date(s) chargée(s) ({msg})"
 
