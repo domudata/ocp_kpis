@@ -26,34 +26,17 @@ def get_previous_card_values(hist_df: pd.DataFrame) -> dict:
         if len(dates_parsed) < 2:
             return prev  # une seule date -> pas de comparaison possible
 
+        # Méthode 1/0 sur la ligne Total : on reprend les scores des cartes
+        # enregistrés pour la date précédente (section « CARTES TOTAL »).
+        # Pas de moyenne des postes. Si la date précédente a été
+        # enregistrée avant cette règle, pas de comparaison (valeur None).
         prev_date = dates_parsed[-2]
-        prev_data = hist_df[hist_df["Date_parsed"] == prev_date]
-        prev_perf = prev_data[prev_data["_section"] == "perf"]
-        prev_qual = prev_data[prev_data["_section"] == "qual"]
-
-        for section_df, score_col, prefix in [
-            (prev_perf, "Score Performance", "Performance"),
-            (prev_qual, "Score Qualite", "Qualité"),
-        ]:
-            if score_col not in section_df.columns:
-                continue
-            sf1_vals, sf2_vals = [], []
-            for _, row in section_df.iterrows():
-                poste = str(row.get("Poste de travail", ""))
-                if poste in ("Total general", "CIBLE", "", "nan", "None"):
-                    continue
-                try:
-                    v = float(row[score_col])
-                except (ValueError, TypeError):
-                    continue
-                if poste.startswith("SF1"):
-                    sf1_vals.append(v)
-                elif poste.startswith("SF2"):
-                    sf2_vals.append(v)
-            if sf1_vals:
-                prev[f"{prefix} Maroc Chimie"] = sum(sf1_vals) / len(sf1_vals)
-            if sf2_vals:
-                prev[f"{prefix} Feed"] = sum(sf2_vals) / len(sf2_vals)
+        noms = hist_df.loc[hist_df["Date_parsed"] == prev_date, "Date"].dropna().unique()
+        cartes = hist_df.attrs.get("cartes", {}) or {}
+        for nom in noms:
+            for k, v in (cartes.get(nom) or {}).items():
+                if k in prev:
+                    prev[k] = v
     except Exception:
         pass
 
@@ -62,7 +45,7 @@ def get_previous_card_values(hist_df: pd.DataFrame) -> dict:
 
 def format_card_variation(current, previous):
     if current is None or previous is None:
-        return '<div class="cd">→ 0.0 %</div>'
+        return '<div class="cd">→ —</div>'
     diff = current - previous
     if abs(diff) < 0.05:
         return '<div class="cd">→ 0.0 %</div>'
