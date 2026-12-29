@@ -22,6 +22,7 @@ def load_historical_kpis(filepath: str = None) -> pd.DataFrame:
         return pd.DataFrame()
 
     records = []
+    cartes = {}
     for sheet_name in wb.sheetnames:
         try:
             ws = wb[sheet_name]
@@ -39,8 +40,19 @@ def load_historical_kpis(filepath: str = None) -> pd.DataFrame:
                     section = "perf"; headers = None; continue
                 elif "INDICATEURS DE QUALITE" in up:
                     section = "qual"; headers = None; continue
+                elif "CARTES TOTAL" in up:
+                    section = "cartes"; headers = None; continue
                 if section and headers is None and cell0:
                     headers = [str(c).strip() if c else "" for c in row]; continue
+                if section == "cartes":
+                    # Scores des 4 cartes (méthode 1/0 ligne Total) : gardés
+                    # à part, jamais mêlés aux lignes par poste.
+                    if headers and cell0 and len(row) > 1:
+                        try:
+                            cartes.setdefault(sheet_name, {})[cell0] = float(row[1])
+                        except (TypeError, ValueError):
+                            pass
+                    continue
                 if section and headers and cell0 and cell0 not in ("Cible", "Total general", "Total", ""):
                     entry = {"Date": sheet_name}
                     for j, h in enumerate(headers):
@@ -72,7 +84,10 @@ def load_historical_kpis(filepath: str = None) -> pd.DataFrame:
         if col not in _non_numeric_cols:
             df[col] = pd.to_numeric(df[col], errors="coerce")
 
-    return df.sort_values("Date_parsed").reset_index(drop=True)
+    df = df.sort_values("Date_parsed").reset_index(drop=True)
+    # {date_feuille: {carte: score}} — lu par components/cards.py
+    df.attrs["cartes"] = cartes
+    return df
 
 def calculate_variations(hist_df: pd.DataFrame) -> pd.DataFrame:
     if hist_df.empty or "Date" not in hist_df.columns:
